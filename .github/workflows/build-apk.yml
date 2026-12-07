@@ -24,30 +24,32 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Accept Android SDK licenses
-        run: |
-          yes | sdkmanager --licenses || true
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci || npm install
 
       - name: Initialize or sync Capacitor Android
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
-          else
-            npx cap sync android
           fi
+          npx cap sync android
+
+      - name: Accept Android SDK licenses
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Build Debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: cempa-xochitl-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          
