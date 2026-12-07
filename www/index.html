@@ -153,28 +153,114 @@
     resize();
     window.addEventListener('resize', resize);
 
+    // =========================================================================
+    // AJUSTES RÁPIDOS DE ANIMACIÓN IDLE Y PARPADEO (TAREA 1)
+    // =========================================================================
+    const IDLE_CONFIG = {
+      // Velocidad de respiración (sube este número para respirar más rápido)
+      breathSpeed: 3.1,
+      // Oscilación vertical del sprite en reposo: 1.00 -> 1.03
+      breathMinScaleY: 1.0,
+      breathMaxScaleY: 1.03,
+      // Frecuencia del parpadeo en milisegundos (~3000 ms = cada 3 segundos)
+      blinkIntervalMs: 3000,
+      // Duración de cada parpadeo en milisegundos (120 ms)
+      blinkDurationMs: 120,
+      // Escala vertical aplicada a la zona de ojos durante el parpadeo
+      blinkEyeScaleY: 0.1,
+      // Caja relativa { x, y, w, h } en un marco base de 100x100 para comprimir ojos
+      eyeBoxNorm: { x: 0.34, y: 0.24, w: 0.32, h: 0.11 }
+    };
+
+    // =========================================================================
+    // AJUSTES RÁPIDOS DE EFECTO MÁGICO AL CAMBIAR DE PERSONAJE (TAREA 2)
+    // =========================================================================
+    const SWITCH_FX_CONFIG = {
+      // Color principal tipo pétalo de cempasúchil / dorado
+      colorHex: '#FF9A1F',
+      secondaryColorHex: '#FFB703',
+      glowColorHex: '#FF8800',
+      // Cantidad de partículas (chispas + pétalos) en cada cambio
+      particleCount: 34,
+      // Duración total de la transición/efecto en milisegundos (~0.45 s = 450 ms)
+      durationMs: 450,
+      // Velocidad angular de la espiral ascendente
+      spiralSpeed: 7.5,
+      // Gravedad ligera aplicada a las partículas
+      gravity: 0.055
+    };
+
+    // =========================================================================
+    // CARGA DE ASSETS DEL REPO (SIN GENERAR IMÁGENES NUEVAS)
+    // =========================================================================
+    function createSafeImage(src) {
+      const img = new Image();
+      img.loaded = false;
+      img.failed = false;
+      img.onload = () => { img.loaded = true; };
+      img.onerror = () => { img.failed = true; };
+      img.src = src;
+      return img;
+    }
+
+    const ASSETS = {
+      cempaRef: createSafeImage('./assets/reference/cempa.png'),
+      xochitlRef: createSafeImage('./assets/reference/xochitl.png'),
+      fondoMictlan: createSafeImage('./assets/backgrounds/fondo-mictlan.png')
+    };
+
     const characters = {
       cempa: {
+        key: 'cempa',
         name: 'CEMPA',
         nextLabel: 'CAMBIAR A XOCHITL',
-        skullFill: '#fff7e6',
-        accentA: '#ff9f1c',
-        accentB: '#ff2a85',
-        capeFill: '#3a134f',
-        trailRgba: 'rgba(255, 168, 38, '
+        img: ASSETS.cempaRef,
+        skullFill: '#f4f7ff',
+        neonEye: '#18e0ff',
+        accentA: '#18e0ff',
+        accentB: '#ff9a1f',
+        capeFill: '#12131c',
+        hoodFill: '#0b0c12',
+        trailRgba: 'rgba(24, 224, 255, ',
+        clothFlowMultiplier: 1.35,
+        feminineMotion: false,
+        lastBlinkAt: performance.now(),
+        blinkPhaseOffset: 0
       },
       xochitl: {
+        key: 'xochitl',
         name: 'XOCHITL',
         nextLabel: 'CAMBIAR A CEMPA',
-        skullFill: '#fff5fa',
-        accentA: '#ff4d94',
-        accentB: '#00d4c8',
-        capeFill: '#4a1238',
-        trailRgba: 'rgba(255, 92, 168, '
+        img: ASSETS.xochitlRef,
+        skullFill: '#fff8fb',
+        neonEye: '#4df3ff',
+        accentA: '#ff9a1f',
+        accentB: '#ff4d94',
+        capeFill: '#f3efe9',
+        hoodFill: '#ffffff',
+        trailRgba: 'rgba(255, 154, 31, ',
+        clothFlowMultiplier: 1.5,
+        feminineMotion: true,
+        lastBlinkAt: performance.now(),
+        blinkPhaseOffset: 0.7
       }
     };
 
     let currentCharKey = 'cempa';
+
+    // Estado del cambio mágico de personaje (no bloquea controles ni mueve al jugador)
+    const charSwitchFx = {
+      active: false,
+      startMs: 0,
+      durationMs: SWITCH_FX_CONFIG.durationMs,
+      fromKey: 'cempa',
+      toKey: 'xochitl',
+      outgoingAlpha: 1,
+      incomingAlpha: 1,
+      particles: []
+    };
+
+    const airPuffs = [];
 
     const input = {
       left: false,
@@ -214,11 +300,54 @@
       input.dashPressed = true;
     });
 
-    switchBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      currentCharKey = currentCharKey === 'cempa' ? 'xochitl' : 'cempa';
+    function triggerCharacterSwitch(nowMs = performance.now()) {
+      const prevKey = currentCharKey;
+      const nextKey = prevKey === 'cempa' ? 'xochitl' : 'cempa';
+
+      // Cambio lógico inmediato para que controles y HUD respondan al instante
+      currentCharKey = nextKey;
       switchBtn.textContent = characters[currentCharKey].nextLabel;
       updateHudText();
+
+      const originX = player.x + player.w / 2;
+      const originY = player.y + player.h * 0.55;
+      const particles = [];
+
+      for (let i = 0; i < SWITCH_FX_CONFIG.particleCount; i++) {
+        const isPetal = i % 2 === 0;
+        const angle = (Math.PI * 2 * i) / SWITCH_FX_CONFIG.particleCount + (Math.random() - 0.5) * 0.4;
+        const radius = 6 + Math.random() * 18;
+        const upwardSpeed = 1.4 + Math.random() * 2.8;
+        const radialSpeed = 0.8 + Math.random() * 2.2;
+
+        particles.push({
+          x: originX + Math.cos(angle) * (radius * 0.35),
+          y: originY + Math.sin(angle) * (radius * 0.35),
+          vx: Math.cos(angle) * radialSpeed,
+          vy: -upwardSpeed,
+          angle,
+          radius,
+          spin: (Math.random() > 0.5 ? 1 : -1) * (0.08 + Math.random() * 0.12),
+          size: isPetal ? (4 + Math.random() * 3.5) : (2 + Math.random() * 2.5),
+          isPetal,
+          alpha: 1,
+          color: i % 3 === 0 ? SWITCH_FX_CONFIG.secondaryColorHex : SWITCH_FX_CONFIG.colorHex
+        });
+      }
+
+      charSwitchFx.active = true;
+      charSwitchFx.startMs = nowMs;
+      charSwitchFx.durationMs = SWITCH_FX_CONFIG.durationMs;
+      charSwitchFx.fromKey = prevKey;
+      charSwitchFx.toKey = nextKey;
+      charSwitchFx.outgoingAlpha = 1;
+      charSwitchFx.incomingAlpha = 0;
+      charSwitchFx.particles = particles;
+    }
+
+    switchBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerCharacterSwitch(performance.now());
     });
 
     window.addEventListener('keydown', (e) => {
@@ -232,9 +361,7 @@
         input.dashPressed = true;
       }
       if (e.code === 'KeyC') {
-        currentCharKey = currentCharKey === 'cempa' ? 'xochitl' : 'cempa';
-        switchBtn.textContent = characters[currentCharKey].nextLabel;
-        updateHudText();
+        triggerCharacterSwitch(performance.now());
       }
     });
 
@@ -279,14 +406,14 @@
       { x: 2020, y: 535, collected: false }
     ];
 
-    const spores = Array.from({ length: 60 }, () => ({
+    const spores = Array.from({ length: 75 }, () => ({
       x: Math.random() * WORLD_WIDTH,
       y: Math.random() * WORLD_HEIGHT,
-      r: 1.2 + Math.random() * 2.5,
+      r: 1.2 + Math.random() * 2.6,
       speedX: -0.25 + Math.random() * 0.5,
       speedY: -0.35 - Math.random() * 0.45,
       alpha: 0.25 + Math.random() * 0.65,
-      gold: Math.random() > 0.35
+      cyan: Math.random() > 0.35
     }));
 
     const player = {
@@ -299,9 +426,12 @@
       facing: 1,
       grounded: false,
       coyoteTimer: 0,
+      jumpsRemaining: 2,
+      maxJumps: 2,
       dashTimer: 0,
       dashCooldown: 0,
       invulnTimer: 0,
+      animTime: 0,
       hp: 5,
       maxHp: 5,
       trail: []
@@ -333,6 +463,7 @@
       player.y = 680;
       player.vx = 0;
       player.vy = 0;
+      player.jumpsRemaining = player.maxJumps;
       player.hp = player.maxHp;
       player.invulnTimer = 60;
       shards.forEach(s => (s.collected = false));
@@ -360,7 +491,55 @@
       );
     }
 
-    function update() {
+    function spawnAirBurst(x, y, isDoubleJump) {
+      airPuffs.push({
+        x,
+        y,
+        rx: isDoubleJump ? 6 : 4,
+        ry: 2.5,
+        maxRx: isDoubleJump ? 24 : 15,
+        alpha: 0.75,
+        color: isDoubleJump ? '#4df3ff' : '#d8ecff'
+      });
+    }
+
+    function updateSwitchFx(nowMs) {
+      if (!charSwitchFx.active) return;
+
+      const elapsed = nowMs - charSwitchFx.startMs;
+      const progress = Math.min(1, elapsed / charSwitchFx.durationMs);
+
+      // Saliente se desvanece en la primera mitad; entrante aparece en la segunda mitad
+      charSwitchFx.outgoingAlpha = Math.max(0, 1 - progress * 2.1);
+      charSwitchFx.incomingAlpha = Math.max(0, Math.min(1, (progress - 0.35) / 0.65));
+
+      const centerX = player.x + player.w / 2;
+      const centerY = player.y + player.h * 0.55;
+
+      for (const p of charSwitchFx.particles) {
+        p.angle += SWITCH_FX_CONFIG.spiralSpeed * 0.016 * p.spin * 8;
+        p.radius *= 1.015;
+        p.x += p.vx + Math.cos(p.angle) * 0.65;
+        p.vy += SWITCH_FX_CONFIG.gravity;
+        p.y += p.vy + Math.sin(p.angle) * 0.35;
+        p.alpha = Math.max(0, 1 - progress);
+        // Mantener centro de espiral cerca del jugador sin desplazarlo
+        p.x += (centerX - p.x) * 0.015;
+        p.y += (centerY - p.y) * 0.01;
+      }
+
+      if (progress >= 1) {
+        charSwitchFx.active = false;
+        charSwitchFx.outgoingAlpha = 1;
+        charSwitchFx.incomingAlpha = 1;
+        charSwitchFx.particles = [];
+      }
+    }
+
+    function update(nowMs) {
+      player.animTime += 0.016;
+      updateSwitchFx(nowMs);
+
       const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
       if (moveDir !== 0 && player.dashTimer <= 0) {
         player.facing = moveDir;
@@ -374,12 +553,21 @@
         player.dashCooldown = 36;
         player.vy = 0;
         player.vx = player.facing * 13.5;
+        spawnAirBurst(player.x + player.w / 2, player.y + player.h * 0.6, false);
       }
       input.dashPressed = false;
 
       if (player.dashTimer > 0) {
         player.dashTimer--;
-        player.trail.push({ x: player.x, y: player.y, w: player.w, h: player.h, alpha: 0.48 });
+        player.trail.push({
+          x: player.x,
+          y: player.y,
+          w: player.w,
+          h: player.h,
+          facing: player.facing,
+          charKey: currentCharKey,
+          alpha: 0.48
+        });
       } else {
         const targetVx = moveDir * 5.2;
         const accel = player.grounded ? 0.55 : 0.35;
@@ -392,14 +580,23 @@
 
       if (player.grounded) {
         player.coyoteTimer = 6;
+        player.jumpsRemaining = player.maxJumps;
       } else if (player.coyoteTimer > 0) {
         player.coyoteTimer--;
       }
 
-      if (input.jumpPressed && player.coyoteTimer > 0) {
-        player.vy = -12.2;
-        player.grounded = false;
-        player.coyoteTimer = 0;
+      if (input.jumpPressed) {
+        if (player.coyoteTimer > 0) {
+          player.vy = -12.2;
+          player.grounded = false;
+          player.coyoteTimer = 0;
+          player.jumpsRemaining = player.maxJumps - 1;
+          spawnAirBurst(player.x + player.w / 2, player.y + player.h, false);
+        } else if (player.jumpsRemaining > 0) {
+          player.vy = -11.4;
+          player.jumpsRemaining--;
+          spawnAirBurst(player.x + player.w / 2, player.y + player.h, true);
+        }
       }
       input.jumpPressed = false;
 
@@ -478,6 +675,14 @@
         if (sp.x > WORLD_WIDTH) sp.x = 0;
       }
 
+      for (let i = airPuffs.length - 1; i >= 0; i--) {
+        const puff = airPuffs[i];
+        puff.rx += (puff.maxRx - puff.rx) * 0.22;
+        puff.ry += 0.35;
+        puff.alpha -= 0.06;
+        if (puff.alpha <= 0) airPuffs.splice(i, 1);
+      }
+
       player.trail = player.trail
         .map(t => ({ ...t, alpha: t.alpha - 0.06 }))
         .filter(t => t.alpha > 0);
@@ -491,97 +696,305 @@
       camera.y += (Math.max(0, Math.min(maxCamY, targetCamY)) - camera.y) * 0.1;
     }
 
-    function drawBackground() {
-      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0, '#090612');
-      grad.addColorStop(0.55, '#190f2b');
-      grad.addColorStop(1, '#0b0714');
-      ctx.fillStyle = grad;
+    // =========================================================================
+    // FONDO DEL NIVEL 1 (assets/backgrounds/fondo-mictlan.png) + LUCES DINÁMICAS
+    // =========================================================================
+    function drawBackground(nowMs) {
+      const t = nowMs * 0.001;
+
+      if (ASSETS.fondoMictlan.loaded && ASSETS.fondoMictlan.naturalWidth > 0) {
+        const img = ASSETS.fondoMictlan;
+        const scale = Math.max(canvas.width / img.width, canvas.height / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const parallaxX = -((camera.x * 0.22) % Math.max(1, drawW - canvas.width + 120));
+        const offsetX = Math.min(0, parallaxX);
+        const offsetY = (canvas.height - drawH) * 0.5;
+
+        ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      } else {
+        // Respaldo nocturno azul/mictlán si aún no carga la imagen en entorno local
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, '#070b18');
+        grad.addColorStop(0.55, '#11223b');
+        grad.addColorStop(1, '#080c17');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // Luces dinámicas ambientales (pulso lunar y destellos azul neón sobre niebla)
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      const moonPulse = 0.88 + Math.sin(t * 1.4) * 0.12;
+      const moonGlow = ctx.createRadialGradient(
+        canvas.width * 0.66,
+        canvas.height * 0.22,
+        12,
+        canvas.width * 0.66,
+        canvas.height * 0.22,
+        Math.max(canvas.width, canvas.height) * 0.28 * moonPulse
+      );
+      moonGlow.addColorStop(0, 'rgba(130, 225, 255, 0.22)');
+      moonGlow.addColorStop(0.5, 'rgba(36, 130, 210, 0.09)');
+      moonGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = moonGlow;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      ctx.fillStyle = 'rgba(42, 24, 72, 0.35)';
-      for (let i = 0; i < 8; i++) {
-        const px = ((i * 340 - camera.x * 0.25) % (canvas.width + 340)) - 100;
-        ctx.fillRect(px, 0, 56, canvas.height);
-      }
-    }
-
-    function drawCalaverita(cx, cy, charData, isXochitl) {
-      const look = player.facing * 2.5;
-
-      // Capa
-      ctx.fillStyle = charData.capeFill;
-      ctx.beginPath();
-      ctx.moveTo(cx - player.facing * 4, player.y + 17);
-      ctx.lineTo(cx - player.facing * 17, player.y + player.h);
-      ctx.lineTo(cx + player.facing * 11, player.y + player.h);
-      ctx.closePath();
-      ctx.fill();
-
-      // Adorno floral / coronita de cempasúchil
-      const flowerY = player.y + 2;
-      for (let i = -2; i <= 2; i++) {
-        ctx.fillStyle = i % 2 === 0 ? charData.accentA : charData.accentB;
+      for (let i = 0; i < 4; i++) {
+        const lx = ((i * 420 - camera.x * 0.35 + Math.sin(t * 0.9 + i) * 35) % (canvas.width + 240));
+        const ly = canvas.height * (0.58 + (i % 2) * 0.16) + Math.cos(t * 1.2 + i) * 14;
+        const rPulse = 65 + Math.sin(t * 2.2 + i * 1.7) * 18;
+        const runeLight = ctx.createRadialGradient(lx, ly, 4, lx, ly, rPulse);
+        runeLight.addColorStop(0, 'rgba(32, 215, 255, 0.20)');
+        runeLight.addColorStop(1, 'rgba(32, 215, 255, 0)');
+        ctx.fillStyle = runeLight;
         ctx.beginPath();
-        ctx.arc(cx + i * 5.5, flowerY + Math.abs(i) * 1.4, isXochitl ? 4.2 : 3.6, 0, Math.PI * 2);
+        ctx.arc(lx, ly, rPulse, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Cabeza de calaverita de azúcar
-      ctx.fillStyle = charData.skullFill;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - 5, isXochitl ? 11.5 : 12, 10.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Detalles pintados de calaverita en mejillas
-      ctx.fillStyle = charData.accentB;
-      ctx.beginPath();
-      ctx.arc(cx - 7.5 + look * 0.5, cy - 2, 2.3, 0, Math.PI * 2);
-      ctx.arc(cx + 7.5 + look * 0.5, cy - 2, 2.3, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Cuencas de ojos
-      ctx.fillStyle = '#140c21';
-      ctx.beginPath();
-      ctx.ellipse(cx - 4.2 + look, cy - 5, 2.6, 4.2, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 4.2 + look, cy - 5, 2.6, 4.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Punto de color dentro de cada cuenca
-      ctx.fillStyle = charData.accentA;
-      ctx.beginPath();
-      ctx.arc(cx - 4.2 + look, cy - 5, 1.1, 0, Math.PI * 2);
-      ctx.arc(cx + 4.2 + look, cy - 5, 1.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Pequeña sonrisa de calavera
-      ctx.strokeStyle = '#241438';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(cx - 4 + look * 0.6, cy + 2);
-      ctx.lineTo(cx + 4 + look * 0.6, cy + 2);
-      ctx.stroke();
+      ctx.restore();
     }
 
-    function draw() {
-      drawBackground();
+    // =========================================================================
+    // DIBUJO PROGRAMÁTICO DE PERSONAJES (IDLE scaleY + PARPADEO + FÍSICA DE ROPA)
+    // =========================================================================
+    function drawCharacterBody(charData, isXochitl, nowMs, alphaOverride = 1) {
+      const isMoving = Math.abs(player.vx) > 0.35 && player.grounded;
+      const isJumping = !player.grounded && player.vy < 0;
+      const isFalling = !player.grounded && player.vy > 0;
+
+      // Respiración idle programática: 1.00 -> 1.03 sin desplazar posición base
+      const breathWave = (Math.sin(player.animTime * IDLE_CONFIG.breathSpeed + charData.blinkPhaseOffset) + 1) * 0.5;
+      const idleScaleY =
+        IDLE_CONFIG.breathMinScaleY +
+        breathWave * (IDLE_CONFIG.breathMaxScaleY - IDLE_CONFIG.breathMinScaleY);
+
+      // Parpadeo cada ~3 segundos por 120 ms
+      const sinceBlink = nowMs - charData.lastBlinkAt;
+      if (sinceBlink >= IDLE_CONFIG.blinkIntervalMs) {
+        charData.lastBlinkAt = nowMs;
+      }
+      const isBlinking = nowMs - charData.lastBlinkAt <= IDLE_CONFIG.blinkDurationMs;
+
+      // Squash & stretch sutil en salto/caída y balanceo de articulaciones al correr
+      let bodyScaleX = 1;
+      let bodyScaleY = isMoving ? 1 : idleScaleY;
+      let tilt = 0;
+
+      if (player.dashTimer > 0) {
+        bodyScaleX = 1.2;
+        bodyScaleY = 0.85;
+        tilt = player.facing * 0.22;
+      } else if (isJumping) {
+        bodyScaleX = 0.92;
+        bodyScaleY = 1.08;
+        tilt = player.facing * 0.08;
+      } else if (isFalling) {
+        bodyScaleX = 1.06;
+        bodyScaleY = 0.94;
+        tilt = -player.facing * 0.06;
+      } else if (isMoving) {
+        const stride = Math.sin(player.animTime * 14);
+        bodyScaleY = 1 + Math.abs(stride) * (isXochitl ? 0.025 : 0.035);
+        bodyScaleX = 1 - Math.abs(stride) * 0.02;
+        tilt = player.facing * (isXochitl ? 0.07 : 0.11);
+      }
+
+      const footX = player.x + player.w / 2;
+      const footY = player.y + player.h;
+
+      ctx.save();
+      ctx.globalAlpha = alphaOverride;
+      // Anclado en los pies (footX, footY) para que el personaje no se desplace al animar
+      ctx.translate(footX, footY);
+      ctx.rotate(tilt);
+      ctx.scale(player.facing * bodyScaleX, bodyScaleY);
+
+      const spriteW = 46;
+      const spriteH = 54;
+      const topY = -spriteH;
+
+      // Piernas articuladas (paso y balanceo)
+      const legSwing = isMoving
+        ? Math.sin(player.animTime * 14) * (isXochitl ? 5.5 : 7.5)
+        : (isJumping ? 4 : isFalling ? -3 : 0);
+
+      ctx.strokeStyle = isXochitl ? '#d9d2c7' : '#1b1d28';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -13);
+      ctx.lineTo(-3.5 + legSwing, -2);
+      ctx.moveTo(3.5, -13);
+      ctx.lineTo(3.5 - legSwing, -2);
+      ctx.stroke();
+
+      // Si existe imagen de referencia cargada, usarla como base sin rediseñarla
+      if (charData.img.loaded && charData.img.naturalWidth > 0) {
+        ctx.drawImage(charData.img, -spriteW / 2, topY, spriteW, spriteH);
+      } else {
+        // Respaldo visual estructurado: Cempa (oscuro, ojos azul neón, macahuitl, sin flor)
+        // y Xochitl (vestido blanco, corona de cempasúchil, daga de obsidiana)
+        const clothWave = Math.sin(player.animTime * (isMoving ? 15 : 3.5)) * (isMoving ? 5 : 2) * charData.clothFlowMultiplier;
+        const airLift = isJumping ? -4 : isFalling ? 3 : 0;
+
+        // Capa / vestido con física de tela suelta
+        ctx.fillStyle = charData.capeFill;
+        ctx.beginPath();
+        ctx.moveTo(-9, -31);
+        ctx.quadraticCurveTo(-15 - clothWave * 0.5, -15 + airLift * 0.5, -13 - clothWave, -5 + airLift);
+        ctx.lineTo(13 - clothWave * 0.6, -5 + airLift);
+        ctx.quadraticCurveTo(14, -15, 9, -31);
+        ctx.closePath();
+        ctx.fill();
+
+        // Detalles de bordado en Xochitl
+        if (isXochitl) {
+          ctx.strokeStyle = '#ff9a1f';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(-10 - clothWave * 0.7, -9 + airLift * 0.7);
+          ctx.lineTo(10 - clothWave * 0.4, -9 + airLift * 0.7);
+          ctx.stroke();
+        }
+
+        // Cabeza de calavera
+        const headY = -39 + (isMoving ? Math.abs(Math.cos(player.animTime * 14)) * -1.5 : 0);
+        ctx.fillStyle = charData.skullFill;
+        ctx.beginPath();
+        ctx.ellipse(0, headY, 10.5, 9.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Capucha en Cempa vs corona de cempasúchil en Xochitl
+        if (!isXochitl) {
+          ctx.strokeStyle = charData.hoodFill;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, headY - 1, 11.5, Math.PI * 0.95, Math.PI * 2.05);
+          ctx.stroke();
+        } else {
+          for (let f = -2; f <= 2; f++) {
+            ctx.fillStyle = f % 2 === 0 ? '#ff9a1f' : '#ffb703';
+            ctx.beginPath();
+            ctx.arc(f * 4.2, headY - 8.5 + Math.abs(f) * 1.1, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Ojos brillantes (con parpadeo programático a scaleY = 0.1)
+        const eyeScaleY = isBlinking ? IDLE_CONFIG.blinkEyeScaleY : 1;
+        ctx.save();
+        ctx.translate(0, headY - 1);
+        ctx.scale(1, eyeScaleY);
+        ctx.fillStyle = charData.neonEye;
+        ctx.beginPath();
+        ctx.ellipse(-3.8, 0, 2.3, 3.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(3.8, 0, 2.3, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Arma distintiva: Macahuitl en Cempa (sin flor en la mano) / Daga de obsidiana en Xochitl
+        const armSwing = isMoving ? Math.cos(player.animTime * 14) * 3.5 : 0;
+        if (!isXochitl) {
+          ctx.save();
+          ctx.translate(8, -22 + armSwing * 0.5);
+          ctx.rotate(0.25);
+          ctx.fillStyle = '#5c3a21';
+          ctx.fillRect(0, -10, 3.2, 16);
+          ctx.fillStyle = '#252836';
+          ctx.fillRect(3, -8, 2, 12);
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.translate(7, -21 - armSwing * 0.4);
+          ctx.rotate(-0.35);
+          ctx.fillStyle = '#1b1626';
+          ctx.beginPath();
+          ctx.moveTo(0, -6);
+          ctx.lineTo(7, 0);
+          ctx.lineTo(0, 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Si está parpadeando y usa imagen base, aplicar compresión vertical en zona de ojos
+      if (isBlinking && charData.img.loaded) {
+        const box = IDLE_CONFIG.eyeBoxNorm;
+        const ex = -spriteW / 2 + spriteW * box.x;
+        const ey = topY + spriteH * box.y;
+        const ew = spriteW * box.w;
+        const eh = spriteH * box.h;
+
+        ctx.save();
+        ctx.fillStyle = charData.capeFill;
+        ctx.fillRect(ex, ey, ew, eh);
+        ctx.translate(ex + ew / 2, ey + eh / 2);
+        ctx.scale(1, IDLE_CONFIG.blinkEyeScaleY);
+        ctx.fillStyle = charData.neonEye;
+        ctx.fillRect(-ew * 0.35, -eh * 0.35, ew * 0.25, eh * 0.7);
+        ctx.fillRect(ew * 0.1, -eh * 0.35, ew * 0.25, eh * 0.7);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function drawSwitchParticles() {
+      if (!charSwitchFx.active) return;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.shadowColor = SWITCH_FX_CONFIG.glowColorHex;
+      ctx.shadowBlur = 12;
+
+      for (const p of charSwitchFx.particles) {
+        if (p.alpha <= 0) continue;
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.fillStyle = p.color;
+
+        if (p.isPetal) {
+          // Pétalo de cempasúchil estilizado
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size * 1.2, p.size * 0.65, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Chispa dorada brillante
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function draw(nowMs) {
+      drawBackground(nowMs);
 
       ctx.save();
       ctx.translate(-camera.x, -camera.y);
 
       for (const sp of spores) {
-        ctx.fillStyle = sp.gold
-          ? `rgba(255, 188, 56, ${sp.alpha})`
-          : `rgba(255, 110, 175, ${sp.alpha * 0.85})`;
+        ctx.fillStyle = sp.cyan
+          ? `rgba(77, 243, 255, ${sp.alpha})`
+          : `rgba(255, 188, 56, ${sp.alpha * 0.85})`;
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
       for (const p of platforms) {
-        ctx.fillStyle = '#171024';
+        ctx.fillStyle = '#141726';
         ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.fillStyle = '#ff9f1c';
+        ctx.fillStyle = '#38bdf8';
         ctx.fillRect(p.x, p.y, p.w, 3.5);
       }
 
@@ -603,14 +1016,14 @@
       // Flores de cempasúchil coleccionables
       for (const sh of shards) {
         if (sh.collected) continue;
-        const pulse = Math.sin(Date.now() * 0.006 + sh.x) * 3;
+        const pulse = Math.sin(nowMs * 0.006 + sh.x) * 3;
         ctx.save();
         ctx.translate(sh.x, sh.y + pulse);
-        ctx.shadowColor = '#ff9f1c';
+        ctx.shadowColor = '#ff9a1f';
         ctx.shadowBlur = 16;
         for (let a = 0; a < 6; a++) {
           const ang = (a * Math.PI) / 3;
-          ctx.fillStyle = a % 2 === 0 ? '#ffb703' : '#fb5607';
+          ctx.fillStyle = a % 2 === 0 ? '#ffb703' : '#ff9a1f';
           ctx.beginPath();
           ctx.arc(Math.cos(ang) * 6, Math.sin(ang) * 6, 5.5, 0, Math.PI * 2);
           ctx.fill();
@@ -623,36 +1036,60 @@
       }
 
       for (const en of enemies) {
-        ctx.fillStyle = '#2b122c';
+        ctx.fillStyle = '#24152e';
         ctx.fillRect(en.x, en.y, en.w, en.h);
         ctx.fillStyle = '#ff2a6d';
         const eyeX = en.dir > 0 ? en.x + en.w - 10 : en.x + 6;
         ctx.fillRect(eyeX, en.y + 11, 5, 5);
       }
 
-      const charData = characters[currentCharKey];
+      // Ráfagas de aire de salto, doble salto y dash
+      for (const puff of airPuffs) {
+        ctx.save();
+        ctx.strokeStyle = puff.color;
+        ctx.globalAlpha = Math.max(0, puff.alpha);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(puff.x, puff.y, puff.rx, puff.ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const activeChar = characters[currentCharKey];
 
       for (const t of player.trail) {
-        ctx.fillStyle = `${charData.trailRgba}${t.alpha})`;
+        ctx.fillStyle = `${characters[t.charKey].trailRgba}${t.alpha})`;
         ctx.fillRect(t.x, t.y, t.w, t.h);
       }
 
-      const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
-      if (!blink) {
-        const cx = player.x + player.w / 2;
-        const cy = player.y + player.h / 2;
-        drawCalaverita(cx, cy, charData, currentCharKey === 'xochitl');
+      const blinkDamage = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
+      if (!blinkDamage) {
+        if (charSwitchFx.active) {
+          const fromChar = characters[charSwitchFx.fromKey];
+          const toChar = characters[charSwitchFx.toKey];
+
+          if (charSwitchFx.outgoingAlpha > 0.01) {
+            drawCharacterBody(fromChar, fromChar.key === 'xochitl', nowMs, charSwitchFx.outgoingAlpha);
+          }
+          if (charSwitchFx.incomingAlpha > 0.01) {
+            drawCharacterBody(toChar, toChar.key === 'xochitl', nowMs, charSwitchFx.incomingAlpha);
+          }
+        } else {
+          drawCharacterBody(activeChar, currentCharKey === 'xochitl', nowMs, 1);
+        }
       }
+
+      drawSwitchParticles();
 
       ctx.restore();
     }
 
-    function loop() {
-      update();
-      draw();
+    function loop(nowMs = performance.now()) {
+      update(nowMs);
+      draw(nowMs);
       requestAnimationFrame(loop);
     }
-    loop();
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>
