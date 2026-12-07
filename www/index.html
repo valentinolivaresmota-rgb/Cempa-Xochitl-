@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cempa-Xochitl</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #08060e;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      color: #fff3d6;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.6px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.9);
+      z-index: 5;
+    }
+    .hearts {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .soul-pip {
+      width: 14px;
+      height: 18px;
+      border-radius: 50% 50% 45% 45%;
+      background: #ffb703;
+      box-shadow: 0 0 12px #ff8800;
+      transition: transform 0.2s, opacity 0.2s, background 0.2s;
+    }
+    .soul-pip.lost {
+      background: #261d33;
+      box-shadow: none;
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+    .char-badge {
+      pointer-events: auto;
+      background: rgba(24, 16, 38, 0.78);
+      border: 1px solid rgba(255, 183, 3, 0.45);
+      color: #ffe39f;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+    }
+    .controls {
+      position: fixed;
+      bottom: 18px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .pad-group {
+      display: flex;
+      gap: 14px;
+      pointer-events: auto;
+    }
+    .btn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 195, 77, 0.4);
+      background: rgba(20, 14, 34, 0.7);
+      backdrop-filter: blur(4px);
+      color: #fff2d6;
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+    }
+    .btn:active, .btn.active {
+      background: rgba(255, 159, 28, 0.32);
+      border-color: #ffb703;
+      transform: scale(0.94);
+    }
+    .btn-dash {
+      width: 60px;
+      height: 60px;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+    }
+    .btn-jump {
+      width: 76px;
+      height: 76px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div class="hud">
+    <div class="hearts" id="hearts"></div>
+    <div id="status">CEMPA · FLORES: 0 / 5</div>
+    <button class="char-badge" id="btnSwitchChar" type="button">CAMBIAR A XOCHITL</button>
+  </div>
+
+  <div class="controls">
+    <div class="pad-group">
+      <button class="btn" id="btnLeft" aria-label="Izquierda">◀</button>
+      <button class="btn" id="btnRight" aria-label="Derecha">▶</button>
+    </div>
+    <div class="pad-group">
+      <button class="btn btn-dash" id="btnDash" aria-label="Dash">DASH</button>
+      <button class="btn btn-jump" id="btnJump" aria-label="Saltar">SALTO</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const heartsEl = document.getElementById('hearts');
+    const statusEl = document.getElementById('status');
+    const switchBtn = document.getElementById('btnSwitchChar');
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const characters = {
+      cempa: {
+        name: 'CEMPA',
+        nextLabel: 'CAMBIAR A XOCHITL',
+        skullFill: '#fff7e6',
+        accentA: '#ff9f1c',
+        accentB: '#ff2a85',
+        capeFill: '#3a134f',
+        trailRgba: 'rgba(255, 168, 38, '
+      },
+      xochitl: {
+        name: 'XOCHITL',
+        nextLabel: 'CAMBIAR A CEMPA',
+        skullFill: '#fff5fa',
+        accentA: '#ff4d94',
+        accentB: '#00d4c8',
+        capeFill: '#4a1238',
+        trailRgba: 'rgba(255, 92, 168, '
+      }
+    };
+
+    let currentCharKey = 'cempa';
+
+    const input = {
+      left: false,
+      right: false,
+      jumpPressed: false,
+      jumpHeld: false,
+      dashPressed: false
+    };
+
+    function bindButton(id, onDown, onUp) {
+      const el = document.getElementById(id);
+      const down = (e) => {
+        e.preventDefault();
+        el.classList.add('active');
+        onDown();
+      };
+      const up = (e) => {
+        e.preventDefault();
+        el.classList.remove('active');
+        if (onUp) onUp();
+      };
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    }
+
+    bindButton('btnLeft', () => (input.left = true), () => (input.left = false));
+    bindButton('btnRight', () => (input.right = true), () => (input.right = false));
+    bindButton('btnJump', () => {
+      if (!input.jumpHeld) input.jumpPressed = true;
+      input.jumpHeld = true;
+    }, () => {
+      input.jumpHeld = false;
+    });
+    bindButton('btnDash', () => {
+      input.dashPressed = true;
+    });
+
+    switchBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      currentCharKey = currentCharKey === 'cempa' ? 'xochitl' : 'cempa';
+      switchBtn.textContent = characters[currentCharKey].nextLabel;
+      updateHudText();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        if (!input.jumpHeld) input.jumpPressed = true;
+        input.jumpHeld = true;
+      }
+      if (e.code === 'ShiftLeft' || e.code === 'KeyK' || e.code === 'KeyX') {
+        input.dashPressed = true;
+      }
+      if (e.code === 'KeyC') {
+        currentCharKey = currentCharKey === 'cempa' ? 'xochitl' : 'cempa';
+        switchBtn.textContent = characters[currentCharKey].nextLabel;
+        updateHudText();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') input.jumpHeld = false;
+    });
+
+    const WORLD_WIDTH = 2400;
+    const WORLD_HEIGHT = 900;
+
+    const platforms = [
+      { x: 0, y: 760, w: 720, h: 140 },
+      { x: 800, y: 700, w: 420, h: 200 },
+      { x: 1300, y: 620, w: 360, h: 280 },
+      { x: 1750, y: 740, w: 650, h: 160 },
+      { x: 260, y: 620, w: 170, h: 24 },
+      { x: 520, y: 510, w: 180, h: 24 },
+      { x: 930, y: 540, w: 190, h: 24 },
+      { x: 1180, y: 430, w: 160, h: 24 },
+      { x: 1520, y: 470, w: 180, h: 24 },
+      { x: 1920, y: 580, w: 200, h: 24 }
+    ];
+
+    const spikes = [
+      { x: 430, y: 744, w: 70, h: 16 },
+      { x: 1020, y: 684, w: 70, h: 16 },
+      { x: 1860, y: 724, w: 80, h: 16 }
+    ];
+
+    const enemies = [
+      { x: 1360, y: 584, w: 34, h: 36, minX: 1320, maxX: 1620, vx: 1.5, dir: 1 },
+      { x: 2020, y: 704, w: 34, h: 36, minX: 1960, maxX: 2320, vx: 1.8, dir: -1 }
+    ];
+
+    const shards = [
+      { x: 345, y: 575, collected: false },
+      { x: 610, y: 465, collected: false },
+      { x: 1025, y: 495, collected: false },
+      { x: 1260, y: 385, collected: false },
+      { x: 2020, y: 535, collected: false }
+    ];
+
+    const spores = Array.from({ length: 60 }, () => ({
+      x: Math.random() * WORLD_WIDTH,
+      y: Math.random() * WORLD_HEIGHT,
+      r: 1.2 + Math.random() * 2.5,
+      speedX: -0.25 + Math.random() * 0.5,
+      speedY: -0.35 - Math.random() * 0.45,
+      alpha: 0.25 + Math.random() * 0.65,
+      gold: Math.random() > 0.35
+    }));
+
+    const player = {
+      x: 120,
+      y: 680,
+      w: 28,
+      h: 42,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      grounded: false,
+      coyoteTimer: 0,
+      dashTimer: 0,
+      dashCooldown: 0,
+      invulnTimer: 0,
+      hp: 5,
+      maxHp: 5,
+      trail: []
+    };
+
+    const camera = { x: 0, y: 0 };
+
+    function updateHudText() {
+      const charName = characters[currentCharKey].name;
+      const count = shards.filter(s => s.collected).length;
+      statusEl.textContent = count === shards.length
+        ? `${charName} · ¡OFRENDA ENCENDIDA! (${count}/${shards.length})`
+        : `${charName} · FLORES: ${count} / ${shards.length}`;
+    }
+
+    function renderHearts() {
+      heartsEl.innerHTML = '';
+      for (let i = 0; i < player.maxHp; i++) {
+        const pip = document.createElement('div');
+        pip.className = 'soul-pip' + (i >= player.hp ? ' lost' : '');
+        heartsEl.appendChild(pip);
+      }
+      updateHudText();
+    }
+    renderHearts();
+
+    function respawn() {
+      player.x = 120;
+      player.y = 680;
+      player.vx = 0;
+      player.vy = 0;
+      player.hp = player.maxHp;
+      player.invulnTimer = 60;
+      shards.forEach(s => (s.collected = false));
+      renderHearts();
+    }
+
+    function takeDamage() {
+      if (player.invulnTimer > 0 || player.dashTimer > 0) return;
+      player.hp -= 1;
+      player.invulnTimer = 65;
+      player.vy = -8;
+      player.vx = -player.facing * 6;
+      renderHearts();
+      if (player.hp <= 0) {
+        respawn();
+      }
+    }
+
+    function rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function update() {
+      const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      if (moveDir !== 0 && player.dashTimer <= 0) {
+        player.facing = moveDir;
+      }
+
+      if (player.dashCooldown > 0) player.dashCooldown--;
+      if (player.invulnTimer > 0) player.invulnTimer--;
+
+      if (input.dashPressed && player.dashCooldown <= 0 && player.dashTimer <= 0) {
+        player.dashTimer = 10;
+        player.dashCooldown = 36;
+        player.vy = 0;
+        player.vx = player.facing * 13.5;
+      }
+      input.dashPressed = false;
+
+      if (player.dashTimer > 0) {
+        player.dashTimer--;
+        player.trail.push({ x: player.x, y: player.y, w: player.w, h: player.h, alpha: 0.48 });
+      } else {
+        const targetVx = moveDir * 5.2;
+        const accel = player.grounded ? 0.55 : 0.35;
+        player.vx += (targetVx - player.vx) * accel;
+        if (Math.abs(player.vx) < 0.1 && moveDir === 0) player.vx = 0;
+
+        player.vy += 0.58;
+        if (player.vy > 14) player.vy = 14;
+      }
+
+      if (player.grounded) {
+        player.coyoteTimer = 6;
+      } else if (player.coyoteTimer > 0) {
+        player.coyoteTimer--;
+      }
+
+      if (input.jumpPressed && player.coyoteTimer > 0) {
+        player.vy = -12.2;
+        player.grounded = false;
+        player.coyoteTimer = 0;
+      }
+      input.jumpPressed = false;
+
+      if (!input.jumpHeld && player.vy < -4.5 && player.dashTimer <= 0) {
+        player.vy *= 0.72;
+      }
+
+      player.x += player.vx;
+      if (player.x < 0) player.x = 0;
+      if (player.x + player.w > WORLD_WIDTH) player.x = WORLD_WIDTH - player.w;
+
+      for (const p of platforms) {
+        if (rectsOverlap(player, p)) {
+          if (player.vx > 0) player.x = p.x - player.w;
+          else if (player.vx < 0) player.x = p.x + p.w;
+          player.vx = 0;
+        }
+      }
+
+      const prevBottom = player.y + player.h;
+      player.y += player.vy;
+      player.grounded = false;
+
+      for (const p of platforms) {
+        if (rectsOverlap(player, p)) {
+          if (player.vy > 0 && prevBottom <= p.y + 14) {
+            player.y = p.y - player.h;
+            player.vy = 0;
+            player.grounded = true;
+          } else if (player.vy < 0) {
+            player.y = p.y + p.h;
+            player.vy = 0;
+          }
+        }
+      }
+
+      if (player.y > WORLD_HEIGHT + 80) {
+        respawn();
+      }
+
+      for (const s of spikes) {
+        if (rectsOverlap(player, s)) {
+          takeDamage();
+        }
+      }
+
+      for (const en of enemies) {
+        en.x += en.vx * en.dir;
+        if (en.x <= en.minX) {
+          en.x = en.minX;
+          en.dir = 1;
+        } else if (en.x + en.w >= en.maxX) {
+          en.x = en.maxX - en.w;
+          en.dir = -1;
+        }
+        if (rectsOverlap(player, en)) {
+          takeDamage();
+        }
+      }
+
+      for (const sh of shards) {
+        if (!sh.collected) {
+          const box = { x: sh.x - 14, y: sh.y - 14, w: 28, h: 28 };
+          if (rectsOverlap(player, box)) {
+            sh.collected = true;
+            renderHearts();
+          }
+        }
+      }
+
+      for (const sp of spores) {
+        sp.x += sp.speedX;
+        sp.y += sp.speedY;
+        if (sp.y < -10) sp.y = WORLD_HEIGHT + 10;
+        if (sp.x < 0) sp.x = WORLD_WIDTH;
+        if (sp.x > WORLD_WIDTH) sp.x = 0;
+      }
+
+      player.trail = player.trail
+        .map(t => ({ ...t, alpha: t.alpha - 0.06 }))
+        .filter(t => t.alpha > 0);
+
+      const targetCamX = player.x + player.w / 2 - canvas.width * 0.42;
+      const targetCamY = player.y + player.h / 2 - canvas.height * 0.55;
+      const maxCamX = Math.max(0, WORLD_WIDTH - canvas.width);
+      const maxCamY = Math.max(0, WORLD_HEIGHT - canvas.height);
+
+      camera.x += (Math.max(0, Math.min(maxCamX, targetCamX)) - camera.x) * 0.1;
+      camera.y += (Math.max(0, Math.min(maxCamY, targetCamY)) - camera.y) * 0.1;
+    }
+
+    function drawBackground() {
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, '#090612');
+      grad.addColorStop(0.55, '#190f2b');
+      grad.addColorStop(1, '#0b0714');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(42, 24, 72, 0.35)';
+      for (let i = 0; i < 8; i++) {
+        const px = ((i * 340 - camera.x * 0.25) % (canvas.width + 340)) - 100;
+        ctx.fillRect(px, 0, 56, canvas.height);
+      }
+    }
+
+    function drawCalaverita(cx, cy, charData, isXochitl) {
+      const look = player.facing * 2.5;
+
+      // Capa
+      ctx.fillStyle = charData.capeFill;
+      ctx.beginPath();
+      ctx.moveTo(cx - player.facing * 4, player.y + 17);
+      ctx.lineTo(cx - player.facing * 17, player.y + player.h);
+      ctx.lineTo(cx + player.facing * 11, player.y + player.h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Adorno floral / coronita de cempasúchil
+      const flowerY = player.y + 2;
+      for (let i = -2; i <= 2; i++) {
+        ctx.fillStyle = i % 2 === 0 ? charData.accentA : charData.accentB;
+        ctx.beginPath();
+        ctx.arc(cx + i * 5.5, flowerY + Math.abs(i) * 1.4, isXochitl ? 4.2 : 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Cabeza de calaverita de azúcar
+      ctx.fillStyle = charData.skullFill;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 5, isXochitl ? 11.5 : 12, 10.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Detalles pintados de calaverita en mejillas
+      ctx.fillStyle = charData.accentB;
+      ctx.beginPath();
+      ctx.arc(cx - 7.5 + look * 0.5, cy - 2, 2.3, 0, Math.PI * 2);
+      ctx.arc(cx + 7.5 + look * 0.5, cy - 2, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cuencas de ojos
+      ctx.fillStyle = '#140c21';
+      ctx.beginPath();
+      ctx.ellipse(cx - 4.2 + look, cy - 5, 2.6, 4.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 4.2 + look, cy - 5, 2.6, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Punto de color dentro de cada cuenca
+      ctx.fillStyle = charData.accentA;
+      ctx.beginPath();
+      ctx.arc(cx - 4.2 + look, cy - 5, 1.1, 0, Math.PI * 2);
+      ctx.arc(cx + 4.2 + look, cy - 5, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pequeña sonrisa de calavera
+      ctx.strokeStyle = '#241438';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 4 + look * 0.6, cy + 2);
+      ctx.lineTo(cx + 4 + look * 0.6, cy + 2);
+      ctx.stroke();
+    }
+
+    function draw() {
+      drawBackground();
+
+      ctx.save();
+      ctx.translate(-camera.x, -camera.y);
+
+      for (const sp of spores) {
+        ctx.fillStyle = sp.gold
+          ? `rgba(255, 188, 56, ${sp.alpha})`
+          : `rgba(255, 110, 175, ${sp.alpha * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const p of platforms) {
+        ctx.fillStyle = '#171024';
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.fillStyle = '#ff9f1c';
+        ctx.fillRect(p.x, p.y, p.w, 3.5);
+      }
+
+      ctx.fillStyle = '#d97742';
+      for (const s of spikes) {
+        const count = Math.max(3, Math.floor(s.w / 14));
+        const step = s.w / count;
+        for (let i = 0; i < count; i++) {
+          const sx = s.x + i * step;
+          ctx.beginPath();
+          ctx.moveTo(sx, s.y + s.h);
+          ctx.lineTo(sx + step / 2, s.y);
+          ctx.lineTo(sx + step, s.y + s.h);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Flores de cempasúchil coleccionables
+      for (const sh of shards) {
+        if (sh.collected) continue;
+        const pulse = Math.sin(Date.now() * 0.006 + sh.x) * 3;
+        ctx.save();
+        ctx.translate(sh.x, sh.y + pulse);
+        ctx.shadowColor = '#ff9f1c';
+        ctx.shadowBlur = 16;
+        for (let a = 0; a < 6; a++) {
+          const ang = (a * Math.PI) / 3;
+          ctx.fillStyle = a % 2 === 0 ? '#ffb703' : '#fb5607';
+          ctx.beginPath();
+          ctx.arc(Math.cos(ang) * 6, Math.sin(ang) * 6, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#fff3b0';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      for (const en of enemies) {
+        ctx.fillStyle = '#2b122c';
+        ctx.fillRect(en.x, en.y, en.w, en.h);
+        ctx.fillStyle = '#ff2a6d';
+        const eyeX = en.dir > 0 ? en.x + en.w - 10 : en.x + 6;
+        ctx.fillRect(eyeX, en.y + 11, 5, 5);
+      }
+
+      const charData = characters[currentCharKey];
+
+      for (const t of player.trail) {
+        ctx.fillStyle = `${charData.trailRgba}${t.alpha})`;
+        ctx.fillRect(t.x, t.y, t.w, t.h);
+      }
+
+      const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
+      if (!blink) {
+        const cx = player.x + player.w / 2;
+        const cy = player.y + player.h / 2;
+        drawCalaverita(cx, cy, charData, currentCharKey === 'xochitl');
+      }
+
+      ctx.restore();
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
