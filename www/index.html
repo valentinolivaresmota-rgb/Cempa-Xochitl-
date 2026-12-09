@@ -79,7 +79,7 @@
   #hubMenu > *:not(#hubWater) { position:relative; z-index:1; }
   #cineBox { position:absolute; left:0; right:0; bottom:0; padding:22px 24px 88px; z-index:2; display:flex; flex-direction:column; align-items:center; text-align:center; pointer-events:none; }
   #cineWho { color:#FFC93C; font-weight:900; letter-spacing:.28em; font-size:13px; text-shadow:0 2px 8px #000; margin-bottom:8px; max-width:94vw; background:rgba(5,3,12,.45); padding:4px 14px; border-radius:8px; }
-  #cineText { color:#FFF7E0; font-size:clamp(17px, 2.6vw, 24px); line-height:1.5; font-weight:600; text-shadow:0 2px 12px #000; max-width:min(880px, 94vw); background:rgba(5,3,12,.55); padding:10px 20px; border-radius:12px; overflow-wrap:break-word; white-space:normal; }
+  #cineText { color:#FFF7E0; font-size:clamp(17px, 2.6vw, 24px); line-height:1.5; font-weight:600; text-shadow:0 2px 12px #000; max-width:min(880px, 94vw); background:rgba(5,3,12,.55); padding:10px 20px; border-radius:12px; overflow-wrap:normal; word-break:normal; white-space:normal; }
   #cineNext { position:absolute; right:26px; bottom:24px; z-index:3; }
   #cineStage { position:absolute; inset:0; will-change:transform; }
   #cineStage img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; animation:none !important; }
@@ -88,7 +88,7 @@
   #cineFade { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none; z-index:2; }
   #cineBox { z-index:3; }
   #cineText { font-family:Georgia, 'Times New Roman', serif; letter-spacing:.04em; }
-  #cineText span { transition:opacity .3s; text-shadow:0 0 14px rgba(255,200,90,.25), 0 2px 10px #000; }
+  #cineText span { display:inline-block; transition:opacity .3s; text-shadow:0 0 14px rgba(255,200,90,.25), 0 2px 10px #000; }
   #cineSkip { position:absolute; top:18px; right:22px; z-index:3; }
   #hubCempa { height:120px; width:auto; margin-top:4px; filter:drop-shadow(0 6px 14px rgba(0,0,0,.8)); }
   #menu { justify-content:center; align-items:flex-start; }
@@ -2595,7 +2595,7 @@ function cineShowLine(){
   $id('cineWho').textContent = line[0];
   const words = line[1].split(' ');
   const el = $id('cineText'); el.innerHTML = '';
-  const spans = words.map(w => { const s = document.createElement('span'); s.textContent = w; s.style.opacity = 0.1; s.style.marginRight = '0.28em'; el.appendChild(s); return s; });
+  const spans = words.map((w, i) => { const s = document.createElement('span'); s.textContent = w; s.style.opacity = 0.1; el.appendChild(s); if (i < words.length - 1) el.appendChild(document.createTextNode(' ')); return s; });
   let wi = 0; clearInterval(cineWordTimer);
   const stepMs = Math.max(55, (cineDur(p) * 760) / Math.max(1, words.length * p.lines.length));
   cineWordTimer = setInterval(() => { if (wi < spans.length){ spans[wi].style.opacity = 1; wi++; } else clearInterval(cineWordTimer); }, stepMs);
